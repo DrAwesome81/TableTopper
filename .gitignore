@@ -1,0 +1,57 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+
+# Virtual Environment
+venv_312/
+venv/
+env/
+ENV/
+.venv
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Environment variables
+.env
+.env.local
+
+# Database files (uncomment if you want to exclude the database)
+# *.db
+# *.sqlite
+# *.sqlite3
+
+# Backup files
+Backups/
+*.backup
+*.bak
+
+# Assets (images, fonts, PDFs) - uncomment if you want to exclude
+# assets/
+
+# Temporary files
+temp_*
+*.tmp
+*.log
+
+# Export files
+tabletopper_export_*.txt
+
+# Python specific
+*.egg-info/
+dist/
+build/
+*.egg
+
