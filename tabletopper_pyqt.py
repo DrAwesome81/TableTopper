@@ -1124,12 +1124,7 @@ class TableTopperApp(QMainWindow):
             style_data = cursor.fetchone()
             if style_data:
                 self.style_manager.apply_game_style(style_data)
-                # Get column names from the database cursor description
-                cursor = self.conn.cursor()
-                cursor.execute("PRAGMA table_info(game_styles)")
-                columns_info = cursor.fetchall()
-                columns = [col[1] for col in columns_info]
-                self.current_style_dict = dict(zip(columns, style_data))
+                # current_style_dict is already set by apply_game_style
             else:
                 self.style_manager.apply_default_style()
             self.update_tabs()
@@ -1887,8 +1882,8 @@ class TableTopperApp(QMainWindow):
                           (json.dumps(self.get_all_achievements()), self.current_game[0]))
             self.conn.commit()
         except Exception as e:
-            # Achievement save failed silently
-            pass
+            # Achievement save failed - log but don't interrupt UX
+            print(f"[TableTopper] Failed to save achievements for {self.current_game[0]}: {e}")
 
     def get_all_achievements(self):
         achievements = []

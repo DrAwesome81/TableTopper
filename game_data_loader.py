@@ -7,6 +7,7 @@ Handles loading game data from CSV files and other sources.
 import os
 import csv
 import json
+import traceback
 
 
 class GameDataLoader:
@@ -15,17 +16,31 @@ class GameDataLoader:
     def __init__(self, conn):
         self.conn = conn
 
-    def load_collection_from_csv(self, csv_path="collection.csv"):
-        """Automatically loads games from the collection.csv file."""
+    def load_collection_from_csv(self, csv_path="collection.csv", reset_existing: bool = False):
+        """
+        Loads games from the collection.csv file.
+        
+        Args:
+            csv_path: Path to the CSV file (default: "collection.csv")
+            reset_existing: If True, deletes all existing games before importing.
+                           If False (default), only upserts games by slug.
+        """
         try:
             if not os.path.exists(csv_path):
+                print(f"[GameDataLoader] CSV file not found: '{csv_path}'")
                 return
             
-            # Clear existing games first
             cursor = self.conn.cursor()
-            cursor.execute("DELETE FROM games")
+            
+            # Only delete if explicitly requested
+            if reset_existing:
+                print("[GameDataLoader] Resetting existing games...")
+                cursor.execute("DELETE FROM games")
+                self.conn.commit()
             
             games_added = 0
+            games_updated = 0
+            
             with open(csv_path, 'r', encoding='utf-8') as file:
                 reader = csv.DictReader(file)
                 for row in reader:
@@ -38,7 +53,7 @@ class GameDataLoader:
                         if not game_name:
                             continue
                         
-                        # Generate slug from name
+                        # Generate slug from name (matching DialogManager logic)
                         slug = self._generate_slug(game_name)
                         
                         # Get additional info from CSV
@@ -49,7 +64,11 @@ class GameDataLoader:
                         weight = row.get('avgweight', '')
                         
                         # Create description
-                        desc = self._create_description(game_name, year, min_players, max_players, playing_time, weight)
+                        description = self._create_description(game_name, year, min_players, max_players, playing_time, weight)
+                        
+                        # Set cover_url and manual_url to empty strings
+                        cover_url = ""
+                        manual_url = ""
                         
                         # Determine theme based on game name/keywords
                         theme = self._determine_theme(game_name)
@@ -57,21 +76,51 @@ class GameDataLoader:
                         # Create default achievements
                         achievements = self._create_default_achievements()
                         
-                        # Insert the game
-                        cursor.execute("INSERT INTO games VALUES (?, ?, ?, ?, ?, ?, ?)", 
-                                     (slug, game_name, desc, '', '', theme, achievements))
-                        games_added += 1
+                        # Set base_game to the game's own name for now
+                        base_game = game_name
+                        
+                        # Determine is_expansion from itemtype column
+                        itemtype = row.get('itemtype', '').strip().lower()
+                        is_expansion = 1 if itemtype == 'expansion' else 0
+                        
+                        # Check if game with this slug already exists
+                        cursor.execute("SELECT slug FROM games WHERE slug = ?", (slug,))
+                        existing = cursor.fetchone()
+                        
+                        if existing:
+                            # Update existing game
+                            cursor.execute("""
+                                UPDATE games 
+                                SET name=?, description=?, cover_url=?, manual_url=?, 
+                                    theme=?, achievements=?, base_game=?, is_expansion=? 
+                                WHERE slug=?
+                            """, (game_name, description, cover_url, manual_url, 
+                                  theme, achievements, base_game, is_expansion, slug))
+                            games_updated += 1
+                        else:
+                            # Insert new game with explicit column list
+                            cursor.execute("""
+                                INSERT INTO games 
+                                (slug, name, description, cover_url, manual_url, theme, achievements, base_game, is_expansion) 
+                                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            """, (slug, game_name, description, cover_url, manual_url, 
+                                  theme, achievements, base_game, is_expansion))
+                            games_added += 1
                         
                     except Exception as e:
+                        print(f"[GameDataLoader] Error importing row for game '{row.get('objectname')}' (slug={slug if 'slug' in locals() else 'unknown'}): {e}")
+                        traceback.print_exc()
                         continue
             
             self.conn.commit()
+            print(f"[GameDataLoader] Import complete: {games_added} added, {games_updated} updated")
             
         except Exception as e:
-            pass
+            print(f"[GameDataLoader] FATAL error loading collection from '{csv_path}': {e}")
+            traceback.print_exc()
 
     def _generate_slug(self, game_name):
-        """Generate a URL-friendly slug from game name."""
+        """Generate a URL-friendly slug from game name (matching DialogManager logic)."""
         return game_name.lower().replace(' ', '-').replace(':', '').replace('(', '').replace(')', '').replace(',', '').replace('–', '-').replace('&', 'and')
 
     def _create_description(self, game_name, year, min_players, max_players, playing_time, weight):

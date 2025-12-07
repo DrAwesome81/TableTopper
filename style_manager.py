@@ -58,6 +58,8 @@ class StyleManager:
         self.parent = parent
         # Cache loaded fonts to avoid reloading
         self.loaded_fonts = {}
+        # Cache game_styles column names to avoid PRAGMA calls
+        self.game_styles_columns = None
     
     def get_font_family(self, font_path):
         """Get font family from path, using cache to avoid reloading."""
@@ -76,14 +78,25 @@ class StyleManager:
                 return font_family
         return None
 
-    def apply_game_style(self, style_data):
-        """Applies game-specific styling to the UI."""
-        # Convert tuple to dictionary with column names for clarity
-        # Get column names from the database cursor description
+    def _get_game_styles_columns(self):
+        """
+        Lazily fetch and cache the column names for the game_styles table.
+        This avoids PRAGMA calls on every style change and centralizes schema use.
+        """
+        if self.game_styles_columns is not None:
+            return self.game_styles_columns
+        
         cursor = self.parent.conn.cursor()
         cursor.execute("PRAGMA table_info(game_styles)")
         columns_info = cursor.fetchall()
-        columns = [col[1] for col in columns_info]
+        self.game_styles_columns = [col[1] for col in columns_info]
+        return self.game_styles_columns
+
+    def apply_game_style(self, style_data):
+        """Applies game-specific styling to the UI."""
+        # Convert tuple to dictionary with column names for clarity
+        # Use cached column names to avoid repeated PRAGMA calls
+        columns = self._get_game_styles_columns()
         
         # Create dictionary with defaults for missing columns
         style_dict = dict(zip(columns, style_data))
