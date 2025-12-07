@@ -38,8 +38,8 @@ Backups/
 *.backup
 *.bak
 
-# Assets (images, fonts, PDFs) - uncomment if you want to exclude
-# assets/
+# Assets (images, fonts, PDFs)
+assets/
 
 # Temporary files
 temp_*
