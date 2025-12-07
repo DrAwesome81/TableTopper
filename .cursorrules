@@ -1,0 +1,20 @@
+# Cursor Rules for TableTopper Project
+# Always use the Python virtual environment in venv_312 folder
+
+## Python Environment
+- Use Python interpreter from: `./venv_312/Scripts/python.exe`
+- Activate virtual environment automatically when opening terminal
+- Install packages using: `./venv_312/Scripts/pip install <package>`
+
+## Project Structure
+- Main app: `tabletopper_pyqt.py`
+- Database: `tabletopper.db`
+- Images stored in: `images/` folder
+- Virtual environment: `venv_312/` folder
+
+## Dependencies
+- PyQt6 for GUI
+- PyQt6-WebEngine for web content (optional)
+- requests for API calls
+- python-dotenv for environment variables
+
