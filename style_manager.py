@@ -9,6 +9,7 @@ from PyQt6.QtWidgets import QApplication, QGraphicsDropShadowEffect, QGraphicsTe
 from PyQt6.QtGui import QPixmap, QFont, QColor, QFontDatabase, QPen, QBrush, QPainter
 from PyQt6.QtCore import Qt, QUrl, QSize, QPoint, QRect, QMargins
 from text_case_utils import transform_text_case, apply_case_to_widget_text, apply_case_to_widget_placeholder
+from contrast_utils import ensure_contrast, ensure_contrast_simple
 
 
 class BorderedTextItem(QGraphicsTextItem):
@@ -165,6 +166,19 @@ class StyleManager:
             item_font_size = style_dict.get('game_list_item_font_size', 12)
             item_backing_color = style_dict.get('game_list_item_text_backing_color', 'transparent')
             
+            # Ensure contrast between item font and its backing or gradient
+            bg_for_contrast = item_backing_color if item_backing_color != 'transparent' else primary_color
+            item_font_color, suggested_scrim = ensure_contrast(
+                item_font_color, 
+                bg_for_contrast,
+                min_ratio=4.5,
+                fallback_bg=primary_color
+            )
+            
+            # If scrim was suggested and no backing color set, use it
+            if suggested_scrim and item_backing_color == 'transparent':
+                item_backing_color = suggested_scrim
+            
             for item in self.parent.game_list_items:
                 if hasattr(item, 'setBorderProperties'):
                     item.setBorderProperties(
@@ -184,6 +198,19 @@ class StyleManager:
             header_font_size = style_dict.get('game_list_header_font_size', 14)
             header_font_path = style_dict.get('game_list_header_font_path')
             header_backing_color = style_dict.get('game_list_header_text_backing_color', 'transparent')
+            
+            # Ensure contrast between header font and its backing or gradient
+            bg_for_contrast = header_backing_color if header_backing_color != 'transparent' else primary_color
+            header_font_color, suggested_scrim = ensure_contrast(
+                header_font_color,
+                bg_for_contrast,
+                min_ratio=4.5,
+                fallback_bg=primary_color
+            )
+            
+            # If scrim was suggested and no backing color set, use it
+            if suggested_scrim and header_backing_color == 'transparent':
+                header_backing_color = suggested_scrim
             
             # Get font family for stylesheet - use content font as fallback
             header_font_family = 'Segoe UI'  # Default fallback
@@ -234,6 +261,19 @@ class StyleManager:
         tab_font_size = style_dict.get('tab_font_size', 12)
         tab_font_path = style_dict.get('tab_font_path')
         tab_text_backing_color = style_dict.get('tab_text_backing_color')
+        
+        # Ensure contrast between tab font and its backing or gradient
+        bg_for_contrast = tab_text_backing_color if tab_text_backing_color else primary_color
+        tab_font_color, suggested_scrim = ensure_contrast(
+            tab_font_color,
+            bg_for_contrast,
+            min_ratio=4.5,
+            fallback_bg=primary_color
+        )
+        
+        # If scrim was suggested and no backing color set, use it
+        if suggested_scrim and not tab_text_backing_color:
+            tab_text_backing_color = suggested_scrim
         
         # Get font family for stylesheet - use content font as fallback
         tab_font_family = 'Segoe UI'  # Default fallback
@@ -324,14 +364,29 @@ class StyleManager:
         title_color = style_dict['title_color']
         text_color = style_dict['text_color']
         text_backing_color = style_dict['text_backing_color']
+        game_info_background_color = style_dict.get('game_info_background_color', 'rgba(0, 0, 0, 0.3)')
+        primary_color = style_dict.get('primary_color', '#1F2937')
         
-
         
         if not (title_color or text_color):
             return
             
         # Apply title colors with backing
         if title_color:
+            # Ensure contrast for title
+            title_bg_for_contrast = text_backing_color if text_backing_color != 'rgba(0, 0, 0, 0.0)' else game_info_background_color
+            adjusted_title_color, suggested_title_scrim = ensure_contrast(
+                title_color,
+                title_bg_for_contrast,
+                min_ratio=4.5,
+                fallback_bg=primary_color
+            )
+            
+            # Use suggested scrim if no backing color set
+            final_title_backing = text_backing_color
+            if suggested_title_scrim and text_backing_color == 'rgba(0, 0, 0, 0.0)':
+                final_title_backing = suggested_title_scrim
+            
             if hasattr(self.parent, 'title_label'):
                 
                 # Apply shadow styling via BorderedLabel methods
@@ -340,7 +395,7 @@ class StyleManager:
                     # Set shadow offset directly on the property
                     self.parent.title_label.shadow_offset = 3
                 
-                self.parent.title_label.setStyleSheet(f"color: {title_color}; background-color: {text_backing_color}; padding: 10px; border-radius: 5px;")
+                self.parent.title_label.setStyleSheet(f"color: {adjusted_title_color}; background-color: {final_title_backing}; padding: 10px; border-radius: 5px;")
                 
                 # Reapply shadow after stylesheet to ensure it's not overridden
                 if hasattr(self.parent.title_label, 'setShadowColor') and style_dict.get('title_shadow_color'):
@@ -353,7 +408,7 @@ class StyleManager:
                     # Set shadow offset directly on the property
                     self.parent.main_title.shadow_offset = 3
                 
-                self.parent.main_title.setStyleSheet(f"color: {title_color}; background-color: {text_backing_color}; padding: 10px; border-radius: 5px;")
+                self.parent.main_title.setStyleSheet(f"color: {adjusted_title_color}; background-color: {final_title_backing}; padding: 10px; border-radius: 5px;")
                 
                 # Reapply shadow after stylesheet to ensure it's not overridden
                 if hasattr(self.parent.main_title, 'setShadowColor') and style_dict.get('title_shadow_color'):
@@ -362,66 +417,80 @@ class StyleManager:
         
         # Apply text colors
         if text_color:
+            # Ensure contrast for text
+            text_bg_for_contrast = text_backing_color if text_backing_color != 'rgba(0, 0, 0, 0.0)' else game_info_background_color
+            adjusted_text_color, suggested_text_scrim = ensure_contrast(
+                text_color,
+                text_bg_for_contrast,
+                min_ratio=4.5,
+                fallback_bg=primary_color
+            )
+            
+            # Use suggested scrim if no backing color set
+            final_text_backing = text_backing_color
+            if suggested_text_scrim and text_backing_color == 'rgba(0, 0, 0, 0.0)':
+                final_text_backing = suggested_text_scrim
+            
             # Game info elements - BorderedLabel widgets need setBorderProperties
             if hasattr(self.parent, 'desc_label') and hasattr(self.parent.desc_label, 'setBorderProperties'):
                 # Get current border properties and update only the text color
                 self.parent.desc_label.setBorderProperties(
                     self.parent.desc_label.border_color,
-                    text_color,
+                    adjusted_text_color,
                     self.parent.desc_label.border_thickness
                 )
                 # Also set background color
-                self.parent.desc_label.setBackgroundColor(text_backing_color)
+                self.parent.desc_label.setBackgroundColor(final_text_backing)
             
             if hasattr(self.parent, 'cover_counter_label') and hasattr(self.parent.cover_counter_label, 'setBorderProperties'):
                 self.parent.cover_counter_label.setBorderProperties(
                     self.parent.cover_counter_label.border_color,
-                    text_color,
+                    adjusted_text_color,
                     self.parent.cover_counter_label.border_thickness
                 )
-                self.parent.cover_counter_label.setBackgroundColor(text_backing_color)
+                self.parent.cover_counter_label.setBackgroundColor(final_text_backing)
             
             # Theme and expansions labels - BorderedLabel widgets
             if hasattr(self.parent, 'theme_label') and hasattr(self.parent.theme_label, 'setBorderProperties'):
                 self.parent.theme_label.setBorderProperties(
                     self.parent.theme_label.border_color,
-                    text_color,
+                    adjusted_text_color,
                     self.parent.theme_label.border_thickness
                 )
-                self.parent.theme_label.setBackgroundColor(text_backing_color)
+                self.parent.theme_label.setBackgroundColor(final_text_backing)
             
             if hasattr(self.parent, 'expansions_label') and hasattr(self.parent.expansions_label, 'setBorderProperties'):
                 self.parent.expansions_label.setBorderProperties(
                     self.parent.expansions_label.border_color,
-                    text_color,
+                    adjusted_text_color,
                     self.parent.expansions_label.border_thickness
                 )
-                self.parent.expansions_label.setBackgroundColor(text_backing_color)
+                self.parent.expansions_label.setBackgroundColor(final_text_backing)
             
             # Sessions table
             if hasattr(self.parent, 'sessions_table'):
 
                 self.parent.sessions_table.setStyleSheet(f"""
                     QTableWidget {{ 
-                        background-color: {text_backing_color}; 
-                        gridline-color: {text_color}; 
-                        color: {text_color};
+                        background-color: {final_text_backing}; 
+                        gridline-color: {adjusted_text_color}; 
+                        color: {adjusted_text_color};
                         border-radius: 5px;
                         padding: 5px;
                     }}
                     QTableWidget::item {{ 
                         background-color: transparent; 
-                        color: {text_color}; 
+                        color: {adjusted_text_color}; 
                         padding: 8px;
                     }}
                     QTableWidget::item:selected {{ 
                         background-color: rgba(255, 255, 255, 0.2); 
-                        color: {text_color}; 
+                        color: {adjusted_text_color}; 
                     }}
                     QHeaderView::section {{ 
-                        background-color: {text_backing_color}; 
-                        color: {text_color}; 
-                        border: 1px solid {text_color}; 
+                        background-color: {final_text_backing}; 
+                        color: {adjusted_text_color}; 
+                        border: 1px solid {adjusted_text_color}; 
                         padding: 8px;
                     }}
                 """)
@@ -436,29 +505,29 @@ class StyleManager:
             
             # Rules Chat elements
             if hasattr(self.parent, 'chat_display'):
-                self.parent.chat_display.setStyleSheet(f"background-color: {text_backing_color}; border: 1px solid #E5E7EB; color: {text_color}; border-radius: 5px; padding: 10px;")
+                self.parent.chat_display.setStyleSheet(f"background-color: {final_text_backing}; border: 1px solid #E5E7EB; color: {adjusted_text_color}; border-radius: 5px; padding: 10px;")
             if hasattr(self.parent, 'chat_input'):
-                self.parent.chat_input.setStyleSheet(f"border: 1px solid #E5E7EB; padding: 8px; color: {text_color}; background-color: {text_backing_color}; border-radius: 5px;")
+                self.parent.chat_input.setStyleSheet(f"border: 1px solid #E5E7EB; padding: 8px; color: {adjusted_text_color}; background-color: {final_text_backing}; border-radius: 5px;")
             
             # Rules and References elements
             if hasattr(self.parent, 'references_list'):
                 self.parent.references_list.setStyleSheet(f"""
                     QListWidget {{ 
-                        background-color: {text_backing_color}; 
-                        color: {text_color}; 
+                        background-color: {final_text_backing}; 
+                        color: {adjusted_text_color}; 
                         border: 1px solid #E5E7EB;
                         border-radius: 5px;
                         padding: 5px;
                     }}
                     QListWidget::item {{ 
                         background-color: transparent; 
-                        color: {text_color}; 
+                        color: {adjusted_text_color}; 
                         padding: 8px;
                         border-radius: 3px;
                     }}
                     QListWidget::item:selected {{ 
                         background-color: rgba(255, 255, 255, 0.2); 
-                        color: {text_color}; 
+                        color: {adjusted_text_color}; 
                     }}
                 """)
             
@@ -466,28 +535,28 @@ class StyleManager:
             if hasattr(self.parent, 'progress_list'):
                 self.parent.progress_list.setStyleSheet(f"""
                     QListWidget {{ 
-                        background-color: {text_backing_color}; 
-                        color: {text_color}; 
+                        background-color: {final_text_backing}; 
+                        color: {adjusted_text_color}; 
                         border: 1px solid #E5E7EB;
                         border-radius: 5px;
                         padding: 5px;
                     }}
                     QListWidget::item {{ 
                         background-color: transparent; 
-                        color: {text_color}; 
+                        color: {adjusted_text_color}; 
                         padding: 8px;
                         border-radius: 3px;
                     }}
                     QListWidget::item:selected {{ 
                         background-color: rgba(255, 255, 255, 0.2); 
-                        color: {text_color}; 
+                        color: {adjusted_text_color}; 
                     }}
                 """)
             if hasattr(self.parent, 'progress_pdf_viewer'):
-                self.parent.progress_pdf_viewer.setStyleSheet(f"color: {text_color}; background-color: {text_backing_color}; border: 1px solid #E5E7EB; padding: 20px; border-radius: 5px;")
+                self.parent.progress_pdf_viewer.setStyleSheet(f"color: {adjusted_text_color}; background-color: {final_text_backing}; border: 1px solid #E5E7EB; padding: 20px; border-radius: 5px;")
             
             if hasattr(self.parent, 'pdf_viewer'):
-                self.parent.pdf_viewer.setStyleSheet(f"color: {text_color}; background-color: {text_backing_color}; border: 1px solid #E5E7EB; padding: 20px; border-radius: 5px;")
+                self.parent.pdf_viewer.setStyleSheet(f"color: {adjusted_text_color}; background-color: {final_text_backing}; border: 1px solid #E5E7EB; padding: 20px; border-radius: 5px;")
             
             # Achievements scroll area
             if hasattr(self.parent, 'achievements_tab'):
@@ -497,14 +566,14 @@ class StyleManager:
                 if scroll_areas:
                     scroll_areas[0].setStyleSheet(f"""
                         QScrollArea {{ 
-                            background-color: {text_backing_color}; 
+                            background-color: {final_text_backing}; 
                             border: 1px solid #E5E7EB;
                             border-radius: 5px;
                             padding: 5px;
                         }}
                         QScrollArea QWidget {{ 
                             background-color: transparent; 
-                            color: {text_color};
+                            color: {adjusted_text_color};
                         }}
                     """)
         
@@ -514,32 +583,51 @@ class StyleManager:
         """Apply text backing to newly created elements like campaign tab widgets."""
         if not text_color:
             return
+        
+        # Get style_dict if available for proper contrast checking
+        style_dict = getattr(self.parent, 'current_style_dict', {})
+        game_info_background_color = style_dict.get('game_info_background_color', 'rgba(0, 0, 0, 0.3)')
+        primary_color = style_dict.get('primary_color', '#1F2937')
+        
+        # Ensure contrast for text
+        text_bg_for_contrast = text_backing_color if text_backing_color != 'rgba(0, 0, 0, 0.0)' else game_info_background_color
+        adjusted_text_color, suggested_text_scrim = ensure_contrast(
+            text_color,
+            text_bg_for_contrast,
+            min_ratio=4.5,
+            fallback_bg=primary_color
+        )
+        
+        # Use suggested scrim if no backing color set
+        final_text_backing = text_backing_color
+        if suggested_text_scrim and text_backing_color == 'rgba(0, 0, 0, 0.0)':
+            final_text_backing = suggested_text_scrim
             
         # Campaign/Progress elements (called after campaign tab is created)
         if hasattr(self.parent, 'progress_list'):
             self.parent.progress_list.setStyleSheet(f"""
                 QListWidget {{ 
-                    background-color: {text_backing_color}; 
-                    color: {text_color}; 
+                    background-color: {final_text_backing}; 
+                    color: {adjusted_text_color}; 
                     border: 1px solid #E5E7EB;
                     border-radius: 5px;
                     padding: 5px;
                 }}
                 QListWidget::item {{ 
                     background-color: transparent; 
-                    color: {text_color}; 
+                    color: {adjusted_text_color}; 
                     padding: 8px;
                     border-radius: 3px;
                 }}
                 QListWidget::item:selected {{ 
                     background-color: rgba(255, 255, 255, 0.2); 
-                    color: {text_color}; 
+                    color: {adjusted_text_color}; 
                 }}
             """)
 
         
         if hasattr(self.parent, 'progress_pdf_viewer'):
-            self.parent.progress_pdf_viewer.setStyleSheet(f"color: {text_color}; background-color: {text_backing_color}; border: 1px solid #E5E7EB; padding: 20px; border-radius: 5px;")
+            self.parent.progress_pdf_viewer.setStyleSheet(f"color: {adjusted_text_color}; background-color: {final_text_backing}; border: 1px solid #E5E7EB; padding: 20px; border-radius: 5px;")
 
 
     def apply_text_effects(self, style_dict):

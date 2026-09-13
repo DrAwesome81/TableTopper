@@ -128,6 +128,10 @@ Complete theming package included:
 - **Per-game customization** - Fonts, colors, images, backgrounds
 - **Asset management** - Organized folder structure for all game assets
 - **Dynamic application** - Themes apply instantly when game selected
+- **Automatic contrast adjustment** - Text colors are automatically adjusted at runtime to meet WCAG AA accessibility standards (4.5:1 contrast ratio), preserving brand colors and game aesthetics by:
+  - First attempting to add semi-transparent scrims behind text
+  - Adjusting color lightness/darkness while preserving the original hue
+  - Only falling back to black/white as a last resort for very low contrast situations
 
 ## 📁 **Asset Organization:**
 ```
@@ -155,6 +159,12 @@ assets/
 - Check `assets/` folder structure matches the examples above
 - Font files must be `.ttf` or `.otf` format
 - Images can be `.webp`, `.png`, `.jpg`, etc.
+
+### **Text colors look different from database values**
+- This is expected! TableTopper automatically adjusts text colors at runtime to ensure readability
+- Brand colors and game aesthetics are preserved as much as possible
+- Colors are adjusted to meet WCAG AA accessibility standards (4.5:1 contrast ratio)
+- No need to manually fix colors in the database - the app handles this automatically
 
 ### **Database issues**
 - Delete `tabletopper.db` and restart - will recreate with sample data
