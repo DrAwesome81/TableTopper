@@ -152,6 +152,10 @@ class StyleManager:
                 }}
             """)
         
+        # Apply gradient to shelf view
+        if hasattr(self.parent, 'shelf_view'):
+            self.parent.shelf_view.set_gradient_background(primary_color, secondary_color)
+        
         if hasattr(self.parent, 'game_list_container'):
             self.parent.game_list_container.setStyleSheet(f"""
                 QWidget {{

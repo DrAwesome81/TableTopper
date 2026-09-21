@@ -9,6 +9,7 @@ from PyQt6.QtWidgets import (QDialog, QFormLayout, QLineEdit, QTextEdit,
                              QComboBox, QMessageBox, QCheckBox)
 from PyQt6.QtCore import QDate
 import json
+from session_theater import SessionTheaterDialog
 
 
 class DialogManager:
@@ -93,63 +94,51 @@ class DialogManager:
         except Exception as e:
             QMessageBox.critical(dialog, "Error", f"Failed to add game: {str(e)}")
 
-    def show_log_session_dialog(self, current_game):
-        """Shows the Log New Session dialog."""
+    def show_log_session_dialog(self, current_game, prefill_duration=None):
+        """Shows the beautiful session theater dialog."""
         if not current_game:
             QMessageBox.warning(self.parent, "No Game Selected", "Please select a game first.")
             return
         
-        dialog = QDialog(self.parent)
-        dialog.setWindowTitle("Log New Session")
-        layout = QFormLayout(dialog)
+        # Get cover path for the game
+        cover_path = None
+        if hasattr(self.parent, 'art_pipeline'):
+            cover_path = self.parent.art_pipeline.get_game_cover_path(current_game[0])
         
-        # Date input
-        date_input = QDateEdit()
-        date_input.setDate(QDate.currentDate())
-        layout.addRow("Date:", date_input)
+        # Prepare session data if duration is pre-filled
+        session_data = {}
+        if prefill_duration:
+            session_data['duration'] = prefill_duration
         
-        # Players input
-        players_input = QLineEdit()
-        layout.addRow("Players:", players_input)
-        
-        # Duration input
-        duration_input = QLineEdit()
-        duration_input.setPlaceholderText("e.g. 45 minutes, 1.5 hours")
-        layout.addRow("Duration:", duration_input)
-        
-        # Number of plays input
-        num_plays_input = QSpinBox()
-        num_plays_input.setRange(1, 10)
-        num_plays_input.setValue(1)
-        layout.addRow("Number of Plays:", num_plays_input)
-        
-        # Incomplete checkbox
-        incomplete_input = QCheckBox()
-        layout.addRow("Incomplete:", incomplete_input)
-        
-        # Comments input
-        comments_input = QTextEdit()
-        comments_input.setMaximumHeight(100)
-        comments_input.setPlaceholderText("Optional comments about the session...")
-        layout.addRow("Comments:", comments_input)
-        
-        # Buttons
-        button_layout = QHBoxLayout()
-        save_btn = QPushButton("Save Session")
-        save_btn.clicked.connect(lambda: self.save_session(
-            current_game[0], date_input.date().toString("yyyy-MM-dd"), 
-            players_input.text(), duration_input.text(), 
-            num_plays_input.value(), incomplete_input.isChecked(), 
-            comments_input.toPlainText(), dialog))
-        button_layout.addWidget(save_btn)
-        
-        cancel_btn = QPushButton("Cancel")
-        cancel_btn.clicked.connect(dialog.close)
-        button_layout.addWidget(cancel_btn)
-        
-        layout.addRow(button_layout)
+        # Show session theater in 'end' mode (for logging)
+        dialog = SessionTheaterDialog(current_game, cover_path, mode='end', session_data=session_data, parent=self.parent)
+        dialog.session_saved.connect(lambda data: self.save_session_theater(current_game[0], data))
         dialog.exec()
 
+    def save_session_theater(self, game_id, session_data):
+        """Saves a session from the session theater dialog."""
+        try:
+            cursor = self.conn.cursor()
+            cursor.execute("""
+                INSERT INTO sessions (game_id, date, players, duration, num_plays, incomplete, comments) 
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+            """, (
+                game_id, 
+                session_data['date'], 
+                session_data['players'], 
+                session_data['duration'], 
+                session_data['num_plays'], 
+                1 if session_data['incomplete'] else 0, 
+                session_data['comments']
+            ))
+            
+            self.conn.commit()
+            QMessageBox.information(self.parent, "Success", "🎉 Session logged successfully!")
+            self.parent.update_tabs()
+            
+        except Exception as e:
+            QMessageBox.critical(self.parent, "Error", f"Failed to log session: {str(e)}")
+    
     def save_session(self, game_id, date, players, duration, num_plays, incomplete, comments, dialog):
         """Saves a new session to the database."""
         if not players:
