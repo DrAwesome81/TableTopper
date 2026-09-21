@@ -19,6 +19,9 @@ from PyQt6.QtWebEngineWidgets import QWebEngineView
 from dialog_manager import DialogManager
 from game_data_loader import GameDataLoader
 from style_manager import StyleManager
+from shelf_widget import ShelfView
+from art_pipeline import ArtPipeline
+from table_mode import TableModeWindow
 
 try:
     from PyQt6.QtWebEngineWidgets import QWebEngineView
@@ -383,6 +386,9 @@ class TableTopperApp(QMainWindow):
         self.dialog_manager = DialogManager(self, self.conn, self.button_stylesheet)
         self.data_loader = GameDataLoader(self.conn)
         self.style_manager = StyleManager(self)
+        self.art_pipeline = ArtPipeline(db_path='tabletopper.db')
+        self.shelf_mode = True  # Default to shelf view
+        self.table_mode_window = None  # Reference to table mode window
         self.init_ui()
         
         # Pre-initialize WebEngine to prevent minimize/restore cycle on first PDF load
@@ -464,34 +470,91 @@ class TableTopperApp(QMainWindow):
         self.main_title.setObjectName("main_title")
         # Set main title to be left-aligned horizontally, middle-aligned vertically
         self.main_title.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-        header.addWidget(self.main_title)
+        header.addWidget(self.main_title, 1)
+        
+        # Add Table Mode button
+        self.table_mode_btn = QPushButton("🎲 Enter Table Mode")
+        self.table_mode_btn.setFont(QFont('Segoe UI', 14, QFont.Weight.Bold))
+        self.table_mode_btn.setStyleSheet("""
+            QPushButton {
+                background-color: #10b981;
+                color: white;
+                border: none;
+                border-radius: 8px;
+                padding: 12px 24px;
+                font-size: 14px;
+                font-weight: bold;
+            }
+            QPushButton:hover {
+                background-color: #059669;
+            }
+            QPushButton:disabled {
+                background-color: #6B7280;
+                color: #9CA3AF;
+            }
+        """)
+        self.table_mode_btn.clicked.connect(self.enter_table_mode)
+        self.table_mode_btn.setEnabled(False)  # Disabled until game selected
+        header.addWidget(self.table_mode_btn)
+        
         main_layout.addLayout(header)
 
 
     def create_sidebar(self, content_layout):
         sidebar_layout = QVBoxLayout()
         sidebar_layout.setSpacing(0)
-        game_list_header = BorderedLabel("Game List")
+        
+        # Header with title and toggle button
+        header_layout = QHBoxLayout()
+        header_layout.setContentsMargins(0, 0, 0, 0)
+        
+        game_list_header = BorderedLabel("Game Shelf")
         game_list_header.setFixedHeight(40)
         game_list_header.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        # Set default styling - will be overridden by StyleManager when game is selected
         game_list_header.setStyleSheet("""
             background-color: #F3F4F6;
             border: 1px solid #E5E7EB;
             border-bottom: none;
         """)
-        # Set default text properties for BorderedLabel
         game_list_header.setBorderProperties(
-            QColor(0, 0, 0, 0),  # No border by default
-            QColor(55, 65, 81),  # Default text color #374151
-            0  # No border thickness
+            QColor(0, 0, 0, 0),
+            QColor(55, 65, 81),
+            0
         )
         game_list_header.setPadding(10)
         game_list_header.setBorderRadius(0)
-        sidebar_layout.addWidget(game_list_header)
-        self.game_list_header = game_list_header  # Store reference for styling
+        header_layout.addWidget(game_list_header, 1)
         
-        # Create scroll area for game list
+        # Toggle button for shelf/list view
+        self.view_toggle_btn = QPushButton("☰")
+        self.view_toggle_btn.setFixedSize(40, 40)
+        self.view_toggle_btn.setToolTip("Toggle between Shelf and List view")
+        self.view_toggle_btn.setStyleSheet("""
+            QPushButton {
+                background-color: #6B7280;
+                color: white;
+                border: none;
+                border-radius: 4px;
+                font-size: 18px;
+                font-weight: bold;
+            }
+            QPushButton:hover {
+                background-color: #4B5563;
+            }
+        """)
+        self.view_toggle_btn.clicked.connect(self.toggle_view_mode)
+        header_layout.addWidget(self.view_toggle_btn)
+        
+        sidebar_layout.addLayout(header_layout)
+        self.game_list_header = game_list_header
+        
+        # Create shelf view (visual grid)
+        self.shelf_view = ShelfView()
+        self.shelf_view.setMaximumWidth(500)
+        self.shelf_view.setMinimumWidth(500)
+        self.shelf_view.game_selected.connect(self.select_game_by_name)
+        
+        # Create traditional list view scroll area
         self.game_list_scroll = QScrollArea()
         self.game_list_scroll.setMaximumWidth(250)
         self.game_list_scroll.setStyleSheet("background-color: #F3F4F6; border: 1px solid #E5E7EB; border-top: none;")
@@ -499,18 +562,22 @@ class TableTopperApp(QMainWindow):
         self.game_list_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.game_list_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         
-        # Create container widget for game items
         self.game_list_container = QWidget()
         self.game_list_layout = QVBoxLayout(self.game_list_container)
         self.game_list_layout.setContentsMargins(0, 0, 0, 0)
         self.game_list_layout.setSpacing(0)
-        self.game_list_layout.addStretch()  # Add stretch at bottom
+        self.game_list_layout.addStretch()
         
         self.game_list_scroll.setWidget(self.game_list_container)
+        
+        # Add both views to sidebar
+        sidebar_layout.addWidget(self.shelf_view)
         sidebar_layout.addWidget(self.game_list_scroll)
         
-        # Store references for styling
-        self.game_list_items = []  # List to store GameListItem references
+        # Initially show shelf view
+        self.game_list_scroll.hide()
+        
+        self.game_list_items = []
         content_layout.addLayout(sidebar_layout)
 
     def create_tabs(self, content_layout):
@@ -1100,18 +1167,79 @@ class TableTopperApp(QMainWindow):
         cursor = self.conn.cursor()
         cursor.execute("""
             SELECT
-                slug,
-                name,
+                g1.slug,
+                g1.name,
                 (SELECT COUNT(*) FROM games g2 WHERE g2.base_game = g1.name AND g2.is_expansion = 1) as expansion_count
             FROM games g1
             WHERE g1.is_expansion = 0
             ORDER BY name
         """)
-        for slug, name, expansion_count in cursor.fetchall():
+        games = cursor.fetchall()
+        
+        # Load for list view
+        for slug, name, expansion_count in games:
             game_item = GameListItem(name, expansion_count, self.game_list_container)
             self.game_list_items.append(game_item)
-            # Insert before the stretch at the end
             self.game_list_layout.insertWidget(self.game_list_layout.count() - 1, game_item)
+        
+        # Load for shelf view
+        shelf_games_data = []
+        for slug, name, expansion_count in games:
+            # Get cover path from game_styles or art_pipeline
+            cover_path = self.art_pipeline.get_game_cover_path(slug)
+            shelf_games_data.append((name, cover_path, expansion_count))
+        
+        self.shelf_view.load_games(shelf_games_data)
+    
+    def toggle_view_mode(self):
+        """Toggle between shelf and list view modes."""
+        self.shelf_mode = not self.shelf_mode
+        
+        if self.shelf_mode:
+            # Show shelf, hide list
+            self.game_list_header.setText("Game Shelf")
+            self.shelf_view.show()
+            self.game_list_scroll.hide()
+            self.view_toggle_btn.setText("☰")
+            self.view_toggle_btn.setToolTip("Switch to List view")
+        else:
+            # Show list, hide shelf
+            self.game_list_header.setText("Game List")
+            self.shelf_view.hide()
+            self.game_list_scroll.show()
+            self.view_toggle_btn.setText("📚")
+            self.view_toggle_btn.setToolTip("Switch to Shelf view")
+    
+    def enter_table_mode(self):
+        """Enter fullscreen table mode for active gameplay."""
+        if not self.current_game:
+            return
+        
+        # Get cover path
+        cover_path = self.art_pipeline.get_game_cover_path(self.current_game[0])
+        
+        # Create and show table mode window
+        self.table_mode_window = TableModeWindow(self.current_game, cover_path, self)
+        self.table_mode_window.exit_requested.connect(self.exit_table_mode)
+        self.table_mode_window.session_log_requested.connect(self.log_session_from_table_mode)
+        
+        # Show maximized
+        self.table_mode_window.showMaximized()
+    
+    def exit_table_mode(self):
+        """Exit table mode and return to main window."""
+        if self.table_mode_window:
+            self.table_mode_window.close()
+            self.table_mode_window = None
+    
+    def log_session_from_table_mode(self):
+        """Log a session from table mode with pre-filled duration."""
+        if self.table_mode_window and self.current_game:
+            # Get elapsed time from table mode
+            duration = self.table_mode_window.get_elapsed_duration()
+            
+            # Show log session dialog with pre-filled duration
+            self.dialog_manager.show_log_session_dialog(self.current_game, prefill_duration=duration)
 
     def select_game_by_name(self, game_name):
         """Select a game by name (called by GameListItem)."""
@@ -1129,6 +1257,10 @@ class TableTopperApp(QMainWindow):
                 self.style_manager.apply_default_style()
             self.update_tabs()
             self.load_game_covers(self.current_game[0])
+            
+            # Enable table mode button
+            if hasattr(self, 'table_mode_btn'):
+                self.table_mode_btn.setEnabled(True)
 
     def select_game(self, item):
         """Legacy method for QListWidget compatibility - now calls select_game_by_name."""
