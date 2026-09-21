@@ -22,8 +22,49 @@ class ArtPipeline:
         self.cover_dir.mkdir(parents=True, exist_ok=True)
         self.background_dir.mkdir(parents=True, exist_ok=True)
     
+    def _resolve_style_path(self, rel_path):
+        """Turn a DB-relative asset path into an existing local file."""
+        if not rel_path:
+            return None
+        cand = Path(rel_path)
+        if not cand.is_absolute():
+            cand = Path(rel_path.replace('/', '\\'))
+            if not cand.exists():
+                cand = Path(rel_path)
+        if cand.is_file():
+            return str(cand)
+        if cand.is_dir():
+            for ext in ('*.webp', '*.png', '*.jpg', '*.jpeg'):
+                hits = sorted(cand.glob(ext), key=lambda f: f.stat().st_size, reverse=True)
+                if hits:
+                    return str(hits[0])
+        return None
+
+    def _style_paths_for(self, game_slug):
+        try:
+            conn = sqlite3.connect(self.db_path)
+            cur = conn.cursor()
+            cur.execute(
+                'SELECT cover_image_path, background_image_path FROM game_styles WHERE game_id = ?',
+                (game_slug,),
+            )
+            row = cur.fetchone()
+            conn.close()
+            if row:
+                return row[0], row[1]
+        except Exception:
+            pass
+        return None, None
+
     def get_game_cover_path(self, game_slug, cover_number=1):
-        """Resolve the local path for a game's cover art."""
+        """Resolve the local path for a game's cover art.
+        Prefers game_styles.cover_image_path (short-code files like AHTCG1.webp),
+        then falls back to slug-named files.
+        """
+        cover_rel, _ = self._style_paths_for(game_slug)
+        resolved = self._resolve_style_path(cover_rel)
+        if resolved:
+            return resolved
         for ext in ['.webp', '.jpg', '.jpeg', '.png']:
             path = self.cover_dir / f"{game_slug}{cover_number}{ext}"
             if path.exists():
@@ -32,6 +73,10 @@ class ArtPipeline:
     
     def get_game_background_path(self, game_slug):
         """Resolve the local path for a game's background image."""
+        _, bg_rel = self._style_paths_for(game_slug)
+        resolved = self._resolve_style_path(bg_rel)
+        if resolved:
+            return resolved
         for ext in ['.png', '.jpg', '.jpeg', '.webp']:
             path = self.background_dir / f"{game_slug}_background{ext}"
             if path.exists():

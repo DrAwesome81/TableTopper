@@ -59,7 +59,7 @@ class GameCoverWidget(QLabel):
     
     def set_placeholder(self):
         """Show placeholder when no cover is available."""
-        self.setText("🎲\n" + self.game_name[:20])
+        self.setText("No cover\n" + self.game_name[:20])
         self.setWordWrap(True)
         self.setStyleSheet("""
             GameCoverWidget {
